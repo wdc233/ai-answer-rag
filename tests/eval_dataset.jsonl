@@ -1,0 +1,20 @@
+{"question": "StarRocks 是什么类型的数据库？", "ground_truth": "StarRocks 是一款新一代高性能分析型数据仓库，支持实时、多维、高并发的数据分析。它采用 MPP 架构，并配备了全向量化执行引擎、支持实时更新的列式存储引擎，以及由完全自定义的基于成本的优化器 (CBO)、智能物化视图等组成的一系列丰富的功能。"}
+{"question": "StarRocks 的架构由哪些组件组成？", "ground_truth": "StarRocks 架构由前端节点 FE（Frontend）和后端节点组成。后端节点有两种类型：BE（Backend）和 CN（计算节点）。当使用本地存储数据时需要部署 BE；当数据存储在对象存储或 HDFS 时需要部署 CN。FE 负责元数据管理和构建执行计划，BE 负责数据存储和执行查询计划。"}
+{"question": "StarRocks FE 节点有哪些角色？", "ground_truth": "StarRocks FE 节点有三种角色：Leader 节点负责读写元数据，Follower 节点只能读取元数据并参与主节点选举，Observer 节点只能读取元数据但不参与主节点选举，主要用于增加集群的查询并发性。"}
+{"question": "存算一体架构和存算分离架构的区别是什么？", "ground_truth": "存算一体架构中，BE 负责数据存储和计算，数据存储在本地，查询延迟低。存算分离架构中，BE 被 CN（计算节点）取代，CN 仅负责计算和缓存热数据，数据存储在对象存储或 HDFS 中。存算分离降低了存储成本，支持计算节点的弹性扩缩容。"}
+{"question": "StarRocks 支持哪些数据导入方式？", "ground_truth": "StarRocks 支持多种数据导入方式，包括 Stream Load（同步导入）、INSERT（同步导入）、Broker Load（异步导入）、Routine Load（异步导入）、Spark Load（异步导入）和 Pipe（异步导入）。"}
+{"question": "Stream Load 的工作原理是什么？", "ground_truth": "Stream Load 是一种基于 HTTP PUT 的同步导入方法。客户端向 FE 提交导入请求，FE 使用轮询机制将请求转发到特定的 BE 或 CN。接收请求的 BE/CN 作为协调者，基于 schema 将数据拆分并分配给其他参与的 BE/CN。导入完成后，协调者返回导入结果。"}
+{"question": "StarRocks 的 MPP 架构有什么优势？", "ground_truth": "StarRocks 采用 MPP（大规模并行处理）分布式执行框架，一条查询请求会被拆分成多个物理计算单元在多机并行执行。每个执行节点拥有独享的资源，单个查询的性能可以随着集群的水平扩展而不断提升。与 Scatter-Gather 框架不同，MPP 框架中数据会被 Shuffle 到多个节点，由多个节点完成最后的汇总计算，在复杂计算场景下有明显性能优势。"}
+{"question": "StarRocks 的物化视图有什么特点？", "ground_truth": "StarRocks 的物化视图可以自动根据原始表更新数据，原始表数据变更时物化视图同步完成更新，无需额外维护操作。查询规划时，如果有合适的物化视图能够加速查询，StarRocks 会自动进行查询改写，将查询定位到最适合的物化视图上。物化视图可以替代传统的 ETL 建模流程，简化数据处理。"}
+{"question": "StarRocks INT 数据类型的取值范围是什么？", "ground_truth": "INT 是 4 字节有符号整数，取值范围为 [-2147483648, 2147483647]。"}
+{"question": "StarRocks 的向量化执行引擎如何提升性能？", "ground_truth": "StarRocks 的全面向量化引擎按照列式方式组织和处理数据，充分利用 CPU 的 Cache。同时通过向量化算法利用 CPU 提供的 SIMD 指令，用更少的指令数目完成更多的数据操作。经过标准测试集验证，向量化引擎可以将执行算子性能整体提升 3~10 倍。此外还实现了 Operation on Encoded Data 技术，无需解码即可直接基于编码字段完成算子执行。"}
+{"question": "Stream Load 和 Broker Load 有什么区别？", "ground_truth": "Stream Load 是同步导入方式，支持 CSV 和 JSON 文件格式，适合从少量文件导入数据，每个文件大小不超过 10 GB。Broker Load 是异步导入方式，支持 Parquet、ORC、CSV 和 JSON 文件格式，适合从大量文件导入数据，文件大小可超过 10 GB，或文件存储在 NAS 设备中。"}
+{"question": "StarRocks 的 CBO 优化器有什么特点？", "ground_truth": "StarRocks 从零设计实现了一款全新的基于代价的优化器 CBO，是 Cascades Like 的，针对向量化执行引擎进行了深度定制。内部实现了公共表达式复用、相关子查询重写、Lateral Join、Join Reorder、Join 分布式执行策略选择、低基数字典优化等重要功能。目前已可以完整支持 TPC-DS 99 条 SQL 语句。"}
+{"question": "StarRocks 的列式存储引擎有什么优势？", "ground_truth": "StarRocks 的列式存储引擎以按列方式存储数据，相同类型的数据连续存放。一方面可以使用更高效的编码方式获得更高的压缩比，降低存储成本；另一方面降低了读取数据的 I/O 总量，提升查询性能。在大部分 OLAP 场景中，查询只涉及部分列，列存只需读取相关列数据，极大降低磁盘 I/O 吞吐。"}
+{"question": "StarRocks 如何支持数据湖分析？", "ground_truth": "StarRocks 可以作为计算引擎直接分析数据湖中的数据。用户通过 External Catalog 可以轻松查询存储在 Apache Hive、Apache Iceberg、Apache Hudi、Delta Lake 等数据湖上的数据，无需进行数据迁移。支持的存储系统包括 HDFS、S3、OSS，支持的文件格式包括 Parquet、ORC、CSV。"}
+{"question": "StarRocks 的导入作业标签机制是什么？", "ground_truth": "每个导入作业都有一个标签（Label），由用户指定或系统自动生成，用于标识该导入作业。每个标签在一个数据库内都是唯一的，仅可用于一个成功的导入作业。导入作业成功后其标签不可再用于其他作业，只有失败的导入作业的标签才可重新使用。"}
+{"question": "StarRocks 存算分离架构支持哪些存储系统？", "ground_truth": "StarRocks 存算分离架构支持对象存储（如 AWS S3、Azure Blob Storage、Google Cloud Storage、阿里云 OSS、腾讯云 COS、火山引擎 TOS、华为云 OBS、MinIO 等）和 HDFS 存储。"}
+{"question": "StarRocks 的导入原子性是什么意思？", "ground_truth": "StarRocks 中所有导入方式都提供原子性保证，即同一个导入作业内的所有有效数据要么全部生效，要么全部不生效，不会出现仅导入部分数据的情况。这里的有效数据不包括由于类型转换错误等数据质量问题而被过滤掉的数据。"}
+{"question": "StarRocks 支持哪些数据类型？", "ground_truth": "StarRocks 支持以下数据类型：数值类型（Numeric）、字符串类型（String）、日期类型（Date）、半结构化类型（Semi-structured）和其他类型（Others）。"}
+{"question": "StarRocks 的数据导入模式有哪些？", "ground_truth": "StarRocks 支持两种导入模式：同步导入和异步导入。同步导入包括 Stream Load 和 INSERT；异步导入包括 Broker Load、Pipe、Routine Load 和 Spark Load。"}
+{"question": "StarRocks 的存算分离架构如何实现缓存？", "ground_truth": "StarRocks 存算分离集群建立了包含内存、本地磁盘和远端存储的多层数据访问系统。对于热数据查询，先扫描缓存再扫描本地磁盘；冷数据查询需要先从对象存储加载到本地缓存。可以在建表时启用缓存，启用后数据同时写入本地磁盘和后端对象存储。查询时 CN 节点首先从本地磁盘读取数据，未找到则从后端对象存储检索并缓存到本地磁盘。"}
