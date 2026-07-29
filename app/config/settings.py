@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     wikijs_base_url: str = ""
     wikijs_api_token: str = ""
 
+    # ===== 问题路由分类器 =====
+    # 分类专用模型名称，为空时复用 llm_model
+    classifier_model: str = ""
+    # 最低置信度阈值，低于此值降级到 simple
+    classifier_confidence_threshold: float = 0.6
+
 
 @lru_cache
 def get_settings() -> Settings:

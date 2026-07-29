@@ -24,6 +24,7 @@ from app.api.schemas import (
 )
 from app.config import get_settings
 from app.service.rag_service import build_index, create_query_engine
+from app.service.router_service import RouterService
 
 logger = logging.getLogger(__name__)
 
@@ -66,29 +67,50 @@ def health(request: Request):
 def chat(req: ChatRequest, request: Request):
     index = _get_index(request)
     cfg = get_settings()
-    engine = create_query_engine(index, cfg, streaming=False)
-    response = engine.query(req.question)
-    return ChatResponse(answer=str(response), sources=_extract_sources(response))
+    router = RouterService(index, cfg)
+    result = router.route(req.question, mode=req.mode)
+    return ChatResponse(
+        answer=result.answer,
+        sources=result.sources,
+        strategy_used=result.strategy_used,
+    )
 
 
 @router.get("/chat/stream")
-async def chat_stream(question: str, request: Request):
+async def chat_stream(question: str, request: Request, mode: str = "auto"):
     if not question.strip():
         raise HTTPException(status_code=400, detail="question 不能为空")
+    if mode not in ("auto", "simple", "multi_hop", "multi_turn"):
+        raise HTTPException(status_code=422, detail=f"无效 mode: {mode}")
+
     index = _get_index(request)
     cfg = get_settings()
-    engine = create_query_engine(index, cfg, streaming=True)
+    router = RouterService(index, cfg)
 
-    # 在线程池中执行同步的 RAG 查询，避免阻塞事件循环
-    loop = asyncio.get_event_loop()
-    response = await loop.run_in_executor(None, engine.query, question)
+    # 预判策略名称（用于首个 SSE 事件），避免 simple 场景下分类器被调用两次
+    strategy_name = router.classify(question) if mode == "auto" else mode
 
     async def event_generator():
-        for token in response.response_gen:
-            yield f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
-            await asyncio.sleep(0)  # 让出事件循环，保证 token 及时推送
-        sources = [s.model_dump() for s in _extract_sources(response)]
-        yield f"data: {json.dumps({'sources': sources}, ensure_ascii=False)}\n\n"
+        # 首先发送 strategy_used
+        yield f"data: {json.dumps({'strategy_used': strategy_name}, ensure_ascii=False)}\n\n"
+
+        if strategy_name == "simple":
+            # 流式 RAG —— 在线程池中执行同步查询，避免阻塞事件循环
+            engine = create_query_engine(index, cfg, streaming=True)
+            loop = asyncio.get_event_loop()
+            response = await loop.run_in_executor(None, engine.query, question)
+            for token in response.response_gen:
+                yield f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0)
+            sources = [s.model_dump() for s in _extract_sources(response)]
+            yield f"data: {json.dumps({'sources': sources}, ensure_ascii=False)}\n\n"
+        else:
+            # 占位策略：立即返回完整消息（非流式）
+            strategy = router.get_strategy(strategy_name)
+            result = strategy.execute(question)
+            yield f"data: {json.dumps({'token': result.answer}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'sources': []}, ensure_ascii=False)}\n\n"
+
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(
@@ -96,7 +118,7 @@ async def chat_stream(question: str, request: Request):
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",  # 关闭 nginx 缓冲
+            "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
         },
     )

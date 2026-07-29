@@ -3,20 +3,22 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.shared_schemas import SourceChunk  # noqa: F401 — re-export for backward compat
+
 
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, description="用户问题")
-
-
-class SourceChunk(BaseModel):
-    text: str
-    score: float
-    metadata: dict = {}
+    mode: str = Field(
+        "auto",
+        pattern=r"^(auto|simple|multi_hop|multi_turn)$",
+        description="路由模式: auto(自动分类) | simple | multi_hop | multi_turn",
+    )
 
 
 class ChatResponse(BaseModel):
     answer: str
     sources: List[SourceChunk] = []
+    strategy_used: str = ""  # 实际使用的路由策略: simple | multi_hop | multi_turn
 
 
 class ReindexResponse(BaseModel):

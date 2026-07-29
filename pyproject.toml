@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+markers = [
+    "real_llm: 需要真实 LLM 服务的测试（依赖 .env 中配置的 LLM 可访问）",
+]

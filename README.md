@@ -8,7 +8,7 @@
 文档(docs/) ──markitdown解析──> Markdown ──LLM对齐校验──> 干净Markdown
      │
      └──Markdown标题切片──> Embedding(本地) ──> StarRocks (ARRAY<FLOAT> + HNSW)
-                                                      │
+                                                            │
 用户提问 ──> Embedding ──> StarRocks ANN 召回 top_k ──> Rerank(本地) top_n ──> LLM(本地) 生成答案
 ```
 
@@ -19,6 +19,18 @@
 - **接口**：FastAPI（同步 / SSE 流式 / 重建索引）
 - **评测**：ragas
 
+## 问题路由
+
+系统引入 **三路问题路由**，根据问题复杂度自动选择最优 RAG 策略：
+
+| 策略 | 适用场景 | 状态 |
+|------|---------|------|
+| **simple** (Standard RAG) | 单跳事实查询、FAQ 类问题 | ✅ 已实现 |
+| **multi_hop** (GraphRAG) | 跨文档关系推理、对比、排错 | 🔧 占位 |
+| **multi_turn** (AgenticRAG) | 多轮交互、开放式规划任务 | 🔧 占位 |
+
+路由引擎由 LLM 驱动分类器（RASCEF + Few-shot 提示词）自动判断问题类型，也支持 API 显式指定 mode 跳过分类。
+
 ## 目录结构
 
 分层架构：`api` 只管 HTTP，`service` 编排业务，`module` 提供可复用组件，`config` 集中配置。
@@ -26,6 +38,7 @@
 ```
 app/
 ├── main.py                        应用入口：装配 FastAPI + 生命周期 + 路由
+├── shared_schemas.py               共享模型（SourceChunk，避免循环引用）
 ├── api/                           接口层
 │   ├── routes.py                  路由：/chat, /chat/stream, /reindex, /health
 │   └── schemas.py                 请求/响应模型
@@ -35,12 +48,20 @@ app/
 │   ├── llm.py                     LLM / Embedding 工厂（本地模型接入）
 │   ├── rerank.py                  OpenAI 兼容 Rerank 客户端 + 后处理器
 │   ├── prompts.py                 提示词模板（问答 + 文档清洗）
+│   ├── classifier.py              问题路由分类器（LLM 驱动，RASCEF + Few-shot）
 │   └── vector_store/
 │       └── starrocks_store.py     自定义 StarRocks 向量库
 └── service/                       业务编排层
     ├── rag_service.py             索引构建/加载、查询引擎装配
     ├── ingest_service.py          文档摄取：markitdown 解析 → LLM 对齐校验 → Markdown 切片
-    └── eval_service.py            ragas 评测
+    ├── eval_service.py            ragas 评测
+    ├── bot_service.py             Apache Answer 自动回答 Bot
+    ├── router_service.py          统一路由引擎（分类 + 策略调度）
+    └── strategies/                 RAG 策略实现
+        ├── base.py                策略接口抽象（BaseStrategy + StrategyResult）
+        ├── standard_rag.py        标准 RAG：现有完整流水线
+        ├── graph_rag.py           GraphRAG 占位（多跳关系推理）
+        └── agentic_rag.py         AgenticRAG 占位（多轮交互/工具调用）
 scripts/build_index.py             命令行构建索引
 docs/                              知识库文档（放入你的文档）
 tests/eval_dataset.jsonl           评测样例
@@ -72,6 +93,8 @@ cp .env.example .env
 | `RERANK_BASE_URL` / `RERANK_API_KEY` / `RERANK_MODEL` | 重排模型（`POST /rerank`） |
 | `STARROCKS_*` | StarRocks 连接（MySQL 协议，默认端口 9030） |
 | `SIMILARITY_TOP_K` / `RERANK_TOP_N` | 召回数量 / 重排后保留数量 |
+| `CLASSIFIER_MODEL` | 分类器专用模型（为空则复用 LLM_MODEL） |
+| `CLASSIFIER_CONFIDENCE_THRESHOLD` | 分类置信度阈值，低于此值回退 simple（默认 0.6） |
 
 > Rerank 服务接口约定：`POST /rerank`，入参 `{model, query, documents, top_n}`，返回 `{"results": [{"index": i, "score": s}, ...]}`。
 
@@ -101,6 +124,16 @@ curl -X POST http://127.0.0.1:8080/chat \
   -d '{"question": "Starrocks如何通过快照恢复集群"}'
 ```
 
+指定路由策略：
+
+```bash
+curl -X POST http://127.0.0.1:8080/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question": "StarRocks 和 GreenPlum 有什么区别？", "mode": "auto"}'
+```
+
+> `mode` 可选值：`auto`（默认，LLM 自动分类）、`simple`、`multi_hop`、`multi_turn`。显式指定 mode 时跳过分类器直接路由。
+
 流式问答（SSE）：
 
 ```bash
@@ -121,14 +154,28 @@ curl -X POST http://127.0.0.1:8080/reindex
 python -m app.service.eval_service
 ```
 
+### 7. 测试
+
+```bash
+# 运行全部测试（不含真实 LLM）
+pytest tests/ -v
+
+# 运行分类器真实 LLM 测试
+pytest tests/ -v -m real_llm
+```
+
+分类器测试覆盖：JSON 解析容错（代码块剥离、大小写、缺失字段）、异常回退、路由决策、提示词结构完整性等。
+
 ## 接口一览
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/health` | 健康检查，含索引加载状态 |
-| POST | `/chat` | 同步问答，返回答案 + 引用来源 |
+| POST | `/chat` | 同步问答，返回答案 + 引用来源 + 路由策略 |
 | GET | `/chat/stream` | SSE 流式问答 |
 | POST | `/reindex` | 重新读取 docs 并重建索引 |
+
+POST `/chat` 响应新增 `strategy_used` 字段（`"simple"` / `"multi_hop"` / `"multi_turn"`），标注实际使用的路由策略。
 
 ## 安全提示
 

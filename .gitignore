@@ -6,3 +6,4 @@ Key.json
 venv/
 *.egg-info/
 .pytest_cache/
+offline_packages/

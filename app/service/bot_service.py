@@ -11,7 +11,7 @@ from llama_index.core import VectorStoreIndex
 
 from app.config import Settings
 from app.module.answer_client import AnswerClient
-from app.service.rag_service import create_query_engine
+from app.service.router_service import RouterService
 
 logger = logging.getLogger(__name__)
 
@@ -50,18 +50,15 @@ def _already_bot_answered(answers_data: dict[str, Any]) -> bool:
     return False
 
 
-def _query_rag(query_engine, question: str) -> tuple[str, float]:
-    """调用 RAG 查询，返回 (answer_text, max_similarity_score)。"""
-    response = query_engine.query(question)
+def _query_rag(router: RouterService, question: str) -> tuple[str, float]:
+    """调用 RAG 路由，返回 (answer_text, max_similarity_score)。"""
+    result = router.route(question, mode="auto")
     # 取 source nodes 的最高相似度分数
-    max_score = 0.0
-    if hasattr(response, "source_nodes") and response.source_nodes:
-        scores = [
-            n.score for n in response.source_nodes if n.score is not None
-        ]
-        if scores:
-            max_score = max(scores)
-    return str(response), max_score
+    max_score = max(
+        (s.score for s in result.sources if s.score is not None),
+        default=0.0,
+    )
+    return result.answer, max_score
 
 
 def run_bot(cfg: Settings, index: VectorStoreIndex) -> None:
@@ -72,7 +69,7 @@ def run_bot(cfg: Settings, index: VectorStoreIndex) -> None:
     else:
         client.login(cfg.answer_email, cfg.answer_password)
 
-    query_engine = create_query_engine(index, cfg, streaming=False)
+    router = RouterService(index, cfg)
     seen: set[str] = _load_state()
 
     logger.info(
@@ -85,7 +82,7 @@ def run_bot(cfg: Settings, index: VectorStoreIndex) -> None:
 
     while True:
         try:
-            _poll_once(cfg, client, query_engine, seen)
+            _poll_once(cfg, client, router, seen)
         except Exception:
             logger.exception("轮询异常，等待下次重试")
         time.sleep(cfg.bot_poll_interval)
@@ -94,7 +91,7 @@ def run_bot(cfg: Settings, index: VectorStoreIndex) -> None:
 def _poll_once(
     cfg: Settings,
     client: AnswerClient,
-    query_engine,
+    router: RouterService,
     seen: set[str],
 ) -> None:
     result = client.list_questions(
@@ -139,9 +136,9 @@ def _poll_once(
 
         question_text = f"{title}\n\n{content}".strip()
 
-        # RAG 检索
+        # RAG 检索（统一走路由）
         try:
-            answer_text, score = _query_rag(query_engine, question_text)
+            answer_text, score = _query_rag(router, question_text)
         except Exception:
             logger.warning("RAG 检索问题 %s 失败，跳过", qid)
             continue
