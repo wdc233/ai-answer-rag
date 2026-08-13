@@ -5,7 +5,7 @@
 """
 from app.service.strategies.base import BaseStrategy, StrategyResult
 from app.service.strategies.standard_rag import StandardRAGStrategy
-from app.service.strategies.graph_rag import GraphRAGPlaceholder
+from app.service.strategies.graph_rag import GraphRAGPlaceholder, GraphRAGStrategy
 from app.service.strategies.agentic_rag import AgenticRAGPlaceholder
 
 __all__ = [
@@ -13,5 +13,6 @@ __all__ = [
     "StrategyResult",
     "StandardRAGStrategy",
     "GraphRAGPlaceholder",
+    "GraphRAGStrategy",
     "AgenticRAGPlaceholder",
 ]

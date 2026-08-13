@@ -23,15 +23,22 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 应用状态：启动时加载索引到内存
-    app.state.rag = {"index": None, "error": None}
+    # 应用状态：启动时加载索引与路由服务（一次构建，跨请求复用）
+    app.state.rag = {"index": None, "error": None, "services": None, "router": None}
     cfg = get_settings()
     try:
-        app.state.rag["index"] = load_index(cfg)
-        logger.info("索引加载成功")
+        from app.api.routes import _build_router, _build_shared_services
+
+        index = load_index(cfg)
+        services = _build_shared_services(cfg)
+        router = _build_router(index, cfg, services)
+        app.state.rag["index"] = index
+        app.state.rag["services"] = services
+        app.state.rag["router"] = router
+        logger.info("服务初始化完成：索引 + 路由已就绪")
     except Exception as e:  # 启动失败不阻塞服务，/health 会暴露错误
         app.state.rag["error"] = str(e)
-        logger.error("索引加载失败: %s", e)
+        logger.error("服务初始化失败: %s", e)
     yield
     app.state.rag.clear()
 

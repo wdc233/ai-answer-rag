@@ -13,7 +13,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.config import Settings, get_settings
-from app.module.classifier import CLASSIFIER_PROMPT, ClassificationResult, QuestionClassifier
+from app.module.classifier import ClassificationResult, QuestionClassifier
+from app.module.prompts import CLASSIFIER_PROMPT
 from app.service.strategies.base import StrategyResult
 
 # ============================================================================

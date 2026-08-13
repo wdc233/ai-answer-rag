@@ -25,6 +25,7 @@ lxml>=5.0
 
 # StarRocks（MySQL 协议）
 pymysql==1.1.1
+requests>=2.31
 
 # 评测（ragas 0.1.9 属 langchain 0.1-0.2 时代，需锁定兼容版本，否则运行时 import 报错）
 ragas==0.1.9
@@ -32,3 +33,25 @@ datasets>=2.19,<3
 langchain>=0.2,<0.3
 langchain_community>=0.2.17,<0.3
 pandas>=2.0
+
+# 测试
+pytest>=8.0
+pytest-asyncio>=0.23
+
+# ===== 可选：多向量库 + 知识图谱 =====
+# 以下依赖按需安装，或使用 pip install -r requirements.txt 全量安装
+
+# Milvus 向量库
+# pymilvus>=2.4.0
+
+# Elasticsearch 向量库
+# elasticsearch>=8.0.0
+
+# Neo4j 知识图谱（GraphRAG）
+# neo4j>=5.20.0
+
+# ===== 可选：图片处理 + OCR =====
+# paddlepaddle>=3.0.0
+# paddleocr>=2.9.0
+# pymupdf>=1.24.0
+# minio>=7.2.0

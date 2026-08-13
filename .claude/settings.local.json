@@ -1,7 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "WebFetch(domain:docs.requarks.io)"
+      "WebFetch(domain:docs.requarks.io)",
+      "Bash(python *)",
+      "Bash(.venv/Scripts/python.exe -m py_compile app/module/image_storage.py)",
+      "Bash(.venv/Scripts/python.exe -m py_compile app/module/image_index_store.py)"
     ]
   }
 }

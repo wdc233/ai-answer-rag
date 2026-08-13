@@ -11,6 +11,7 @@ from llama_index.core import VectorStoreIndex
 
 from app.config import Settings
 from app.module.answer_client import AnswerClient
+from app.service.rag_service import get_rag_components
 from app.service.router_service import RouterService
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,13 @@ def run_bot(cfg: Settings, index: VectorStoreIndex) -> None:
     else:
         client.login(cfg.answer_email, cfg.answer_password)
 
-    router = RouterService(index, cfg)
+    chunk_store, vector_backend, neo4j_client = get_rag_components(cfg)
+    router = RouterService(
+        index, cfg,
+        vector_backend=vector_backend,
+        chunk_store=chunk_store,
+        neo4j_client=neo4j_client,
+    )
     seen: set[str] = _load_state()
 
     logger.info(
