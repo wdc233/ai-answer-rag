@@ -7,3 +7,8 @@ venv/
 *.egg-info/
 .pytest_cache/
 offline_packages/
+lib/
+*.zip
+ai-answer-ragV2.2/
+1.24.0
+3.0.0
