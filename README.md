@@ -26,7 +26,7 @@
 | 策略 | 适用场景 | 状态 |
 |------|---------|------|
 | **simple** (Standard RAG) | 单跳事实查询、FAQ 类问题 | ✅ 已实现 |
-| **multi_hop** (GraphRAG) | 跨文档关系推理、对比、排错 | 🔧 占位 |
+| **multi_hop** (GraphRAG) | 跨文档关系推理、对比、排错 | ✅ 已实现（Neo4j 可选） |
 | **multi_turn** (AgenticRAG) | 多轮交互、开放式规划任务 | 🔧 占位 |
 
 路由引擎由 LLM 驱动分类器（RASCEF + Few-shot 提示词）自动判断问题类型，也支持 API 显式指定 mode 跳过分类。
@@ -49,8 +49,20 @@ app/
 │   ├── rerank.py                  OpenAI 兼容 Rerank 客户端 + 后处理器
 │   ├── prompts.py                 提示词模板（问答 + 文档清洗）
 │   ├── classifier.py              问题路由分类器（LLM 驱动，RASCEF + Few-shot）
+│   ├── chunk_store.py              Chunk 文本存储（StarRocks 关系表）
+│   ├── vector_backends/            向量后端插件（可切换）
+│   │   ├── base.py                 VectorBackend ABC + 工厂
+│   │   ├── starrocks_backend.py    StarRocks 纯向量模式
+│   │   ├── milvus_backend.py       Milvus 向量库
+│   │   ├── easysearch_backend.py  Easysearch 向量库（INFINI，兼容 ES 别名）
+│   ├── graph/                      知识图谱（GraphRAG）
+│   │   ├── neo4j_client.py         Neo4j 图库连接
+│   │   ├── extractor.py            LLM 实体关系抽取
+│   │   ├── graph_build_service.py  图谱构建编排
+│   │   ├── graph_retriever.py      PPR 图检索 + RRF 融合
+│   │   └── prompts.py              GraphRAG 提示词
 │   └── vector_store/
-│       └── starrocks_store.py     自定义 StarRocks 向量库
+│       └── starrocks_store.py     传统 StarRocks 向量库（文本向量合一）
 └── service/                       业务编排层
     ├── rag_service.py             索引构建/加载、查询引擎装配
     ├── ingest_service.py          文档摄取：markitdown 解析 → LLM 对齐校验 → Markdown 切片
@@ -60,7 +72,7 @@ app/
     └── strategies/                 RAG 策略实现
         ├── base.py                策略接口抽象（BaseStrategy + StrategyResult）
         ├── standard_rag.py        标准 RAG：现有完整流水线
-        ├── graph_rag.py           GraphRAG 占位（多跳关系推理）
+        ├── graph_rag.py           GraphRAG 策略（向量 + Neo4j 图检索融合）
         └── agentic_rag.py         AgenticRAG 占位（多轮交互/工具调用）
 scripts/build_index.py             命令行构建索引
 docs/                              知识库文档（放入你的文档）
@@ -95,6 +107,10 @@ cp .env.example .env
 | `SIMILARITY_TOP_K` / `RERANK_TOP_N` | 召回数量 / 重排后保留数量 |
 | `CLASSIFIER_MODEL` | 分类器专用模型（为空则复用 LLM_MODEL） |
 | `CLASSIFIER_CONFIDENCE_THRESHOLD` | 分类置信度阈值，低于此值回退 simple（默认 0.6） |
+| `VECTOR_STORE_BACKEND` | 向量后端：starrocks / milvus / elasticsearch（默认 starrocks） |
+| `NEO4J_URI` / `NEO4J_ENABLED` | Neo4j 图库连接与开关（启用后 multi_hop 路由走 GraphRAG） |
+| `GRAPH_EXTRACTOR_MODEL` | 图谱抽取专用模型（为空复用 LLM_MODEL） |
+| `FUSION_VECTOR_WEIGHT` / `FUSION_GRAPH_WEIGHT` | RRF 融合权重（向量 / 图检索） |
 
 > Rerank 服务接口约定：`POST /rerank`，入参 `{model, query, documents, top_n}`，返回 `{"results": [{"index": i, "score": s}, ...]}`。
 
@@ -166,6 +182,31 @@ pytest tests/ -v -m real_llm
 
 分类器测试覆盖：JSON 解析容错（代码块剥离、大小写、缺失字段）、异常回退、路由决策、提示词结构完整性等。
 
+### 8. 可选：启用 GraphRAG（Neo4j 知识图谱）
+
+```bash
+# 1. 启动 Neo4j
+docker run -d --name rag-neo4j \
+  -p 7474:7474 -p 7687:7687 \
+  -e NEO4J_AUTH=neo4j/password \
+  -e NEO4J_PLUGINS='["apoc"]' \
+  neo4j:5.12.0-community
+
+# 2. 配置 .env
+NEO4J_ENABLED=true
+NEO4J_URI=bolt://localhost:7687
+
+# 3. 构建图谱
+curl -X POST "http://127.0.0.1:8080/graph/build"
+# 或指定目录
+curl -X POST "http://127.0.0.1:8080/graph/build?file_dir=StarRocks"
+
+# 4. 查询状态
+curl "http://127.0.0.1:8080/graph/build/status"
+```
+
+启用后，`multi_hop` 路由自动使用 GraphRAG（向量 + 图谱融合检索）。
+
 ## 接口一览
 
 | 方法 | 路径 | 说明 |
@@ -174,15 +215,29 @@ pytest tests/ -v -m real_llm
 | POST | `/chat` | 同步问答，返回答案 + 引用来源 + 路由策略 |
 | GET | `/chat/stream` | SSE 流式问答 |
 | POST | `/reindex` | 重新读取 docs 并重建索引 |
+| POST | `/graph/build` | 触发 GraphRAG 图谱构建（指定目录或全量） |
+| GET | `/graph/build/status` | 查询图谱构建进度 |
+| POST | `/graph/build/reset` | 重置图谱 |
+| GET | `/vector-stores` | 列出已注册的向量后端 |
+| POST | `/vector-stores/active` | 运行时切换向量后端 |
 
 POST `/chat` 响应新增 `strategy_used` 字段（`"simple"` / `"multi_hop"` / `"multi_turn"`），标注实际使用的路由策略。
+
+## 可选依赖
+
+| 功能 | 安装命令 | 配置开关 |
+|------|---------|---------|
+| Milvus 向量库 | `pip install ai-answer-rag[milvus]` | `VECTOR_STORE_BACKEND=milvus` |
+| Elasticsearch 向量库 | `pip install ai-answer-rag[elasticsearch]` | `VECTOR_STORE_BACKEND=elasticsearch` |
+| Neo4j 知识图谱 | `pip install ai-answer-rag[neo4j]` | `NEO4J_ENABLED=true` |
+| 全部可选功能 | `pip install ai-answer-rag[all]` | 按需配置 |
 
 ## 安全提示
 
 ⚠️ **本服务默认无鉴权**，仅建议在内网 / localhost 环境运行。生产环境部署时请务必：
 
 - 在反向代理（Nginx）或 FastAPI 中间件层增加 **API Key / OAuth 鉴权**
-- 限制 StarRocks 与模型服务的网络访问范围
+- 限制 StarRocks、Neo4j、ES 与模型服务的网络访问范围
 - 不要将 `.env`、`Key.json` 等含密钥文件提交到版本库（已在 `.gitignore` 中）
 
 ## StarRocks 版本说明
